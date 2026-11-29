@@ -102,6 +102,10 @@ final class SearchFilterHelper {
             return null;
         }
 
+        if ((options & SearchOptions.TYPE_SHORTS) != 0) {
+            return "EgIQCQ%3D%3D"; // MEETUBE: type = Shorts (9)
+        }
+
         init();
 
         return sParams[getUploadDateIndex(options)][getDurationIndex(options)][getTypeIndex(options)][getFeaturesIndex(options)][getSortByIndex(options)];
