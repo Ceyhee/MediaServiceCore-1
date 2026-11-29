@@ -2,6 +2,7 @@ package com.liskovsoft.youtubeapi.app.nsigsolver.impl
 
 import com.eclipsesource.v8.V8
 import com.eclipsesource.v8.V8ScriptExecutionException
+import com.liskovsoft.sharedutils.mylogger.Log
 import com.liskovsoft.youtubeapi.app.nsigsolver.common.loadScript
 import com.liskovsoft.youtubeapi.app.nsigsolver.common.withLock
 import com.liskovsoft.youtubeapi.app.nsigsolver.provider.JsChallengeProviderError
@@ -11,8 +12,8 @@ import com.liskovsoft.youtubeapi.app.nsigsolver.runtime.ScriptSource
 import com.liskovsoft.youtubeapi.app.nsigsolver.runtime.ScriptType
 import com.liskovsoft.youtubeapi.app.nsigsolver.runtime.ScriptVariant
 
-internal object V8ChallengeProvider: JsRuntimeChalBaseJCP() {
-    private val tag = V8ChallengeProvider::class.simpleName
+internal abstract class BaseChallengeProvider: JsRuntimeChalBaseJCP() {
+    private val tag = BaseChallengeProvider::class.simpleName
     private val v8NpmLibFilename = listOf("${libPrefix}polyfill.js", "${libPrefix}meriyah-6.1.4.min.js", "${libPrefix}astring-1.9.0.min.js")
     private var v8Runtime: V8? = null
     private val v8Lock = Any()
@@ -35,13 +36,15 @@ internal object V8ChallengeProvider: JsRuntimeChalBaseJCP() {
 
     override fun runJsRuntime(stdin: String): String {
         synchronized(v8Lock) {
-            initRuntime()
-
-            val result = runV8(stdin)
-
-            shutdownIfNeeded()
-
-            return result
+            // MEETUBE: the runtime stays up between videos so the compiled player can be reused
+            // (rebuilding it cost 1.3-2.3 s per video on a 32-bit TV); it is dropped only on error
+            try {
+                initRuntime()
+                return runV8(stdin)
+            } catch (e: Exception) {
+                disposeRuntime()
+                throw e
+            }
         }
     }
 
@@ -66,18 +69,17 @@ internal object V8ChallengeProvider: JsRuntimeChalBaseJCP() {
     }
 
     private fun disposeRuntime() {
+        compiledFor = null
         val runtime = v8Runtime ?: return
 
         // NOTE: getting lock fixes "Invalid V8 thread access: the locker has been released!"
-        runtime.withLock {
-            it.release(false)
+        try {
+            runtime.withLock {
+                it.release(false)
+            }
+        } catch (e: Throwable) {
+            Log.e(tag, "V8 runtime release failed: ${e.message}")
         }
         v8Runtime = null
-    }
-
-    private fun shutdownIfNeeded() {
-        // NOTE: Possible Invalid thread access if using RxHelper runAsync
-        // NOTE: Shutdown should run on the same thread that created V8 engine.
-        disposeRuntime()
     }
 }

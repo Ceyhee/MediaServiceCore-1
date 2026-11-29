@@ -16,7 +16,7 @@ import com.liskovsoft.youtubeapi.app.nsigsolver.provider.JsChallengeType
 
 internal abstract class JsRuntimeChalBaseJCP: JsChallengeProvider() {
     private val tag = JsRuntimeChalBaseJCP::class.simpleName
-    protected val cacheSection = "challenge-solver"
+    protected abstract val cacheSection: String
 
     private val jcpGuideUrl = "https://github.com/yt-dlp/yt-dlp/wiki/YouTube-JS-Challenges"
     private val repository = "yt-dlp/ejs"
@@ -36,36 +36,16 @@ internal abstract class JsRuntimeChalBaseJCP: JsChallengeProvider() {
 
     protected abstract fun runJsRuntime(stdin: String): String
 
+    // MEETUBE: player whose solvers the kept runtime has compiled; cleared when the runtime is dropped
+    protected var compiledFor: String? = null
+    private val solveLock = Any()
+
     override fun realBulkSolve(requests: List<JsChallengeRequest>): Sequence<JsChallengeProviderResponse> = sequence {
         val grouped: Map<String, List<JsChallengeRequest>> = requests.groupBy { it.input.playerUrl }
 
         for ((playerUrl, groupedRequests) in grouped) {
-            val data = ie.cache.load(cacheSection, "player:$playerUrl")
-            var player = data?.code
-
-            val cached = if (player != null) {
-                true
-            } else {
-                player = getPlayer(playerUrl)
-                false
-            }
-
-            val stdin = constructStdin(player, cached, groupedRequests)
-            val stdout = runJsRuntime(stdin)
-
-            val gson = Gson()
-            val output: SolverOutput = try {
-                gson.fromJson(stdout, solverOutputType)
-            } catch (e: JsonSyntaxException) {
-                throw JsChallengeProviderError("Cannot parse solver output", e)
-            }
-
-            if (output.type == "error")
-                throw JsChallengeProviderError(output.error ?: "Unknown solver output error")
-
-            val preprocessed = output.preprocessed_player
-            if (preprocessed != null)
-                ie.cache.store(cacheSection, "player:$playerUrl", CachedData(preprocessed))
+            // MEETUBE: one solve at a time, so the startup warm-up and the first video share one compile
+            val output = synchronized(solveLock) { solve(playerUrl, groupedRequests) }
 
             for ((request, responseData) in groupedRequests.zip(output.responses)) {
                 if (responseData.type == "error") {
@@ -78,6 +58,57 @@ internal abstract class JsRuntimeChalBaseJCP: JsChallengeProvider() {
                 }
             }
         }
+    }
+
+    /** Solves one player's requests, reusing the compiled solvers when the runtime already holds this player. */
+    private fun solve(playerUrl: String, groupedRequests: List<JsChallengeRequest>): SolverOutput {
+        if (compiledFor == playerUrl) {
+            try {
+                parseOutput(runJsRuntime(constructCachedStdin(groupedRequests)))
+                    .takeIf { out -> out.type != "error" && out.responses.none { it.type == "error" } }
+                    ?.let { return it }
+            } catch (e: Exception) {
+                Log.e(tag, "Cached solve failed: ${e.message}")
+            }
+            compiledFor = null
+        }
+
+        run {
+            val data = ie.cache.load(cacheSection, "player:$playerUrl")
+            var player = data?.code
+
+            val cached = if (player != null) {
+                true
+            } else {
+                player = getPlayer(playerUrl)
+                false
+            }
+
+            val stdin = constructStdin(player, cached, groupedRequests)
+            compiledFor = null
+            val output = parseOutput(runJsRuntime(stdin))
+
+            if (output.type == "error")
+                throw JsChallengeProviderError(output.error ?: "Unknown solver output error")
+
+            val preprocessed = output.preprocessed_player
+            if (preprocessed != null)
+                ie.cache.store(cacheSection, "player:$playerUrl", CachedData(preprocessed))
+
+            compiledFor = playerUrl
+            return output
+        }
+    }
+
+    private fun parseOutput(stdout: String): SolverOutput = try {
+        Gson().fromJson(stdout, solverOutputType)
+    } catch (e: JsonSyntaxException) {
+        throw JsChallengeProviderError("Cannot parse solver output", e)
+    }
+
+    private fun constructCachedStdin(requests: List<JsChallengeRequest>): String {
+        val jsonRequests = requests.map { mapOf("type" to it.type.value, "challenges" to it.input.challenges) }
+        return "JSON.stringify(jsc(${Gson().toJson(mapOf("type" to "cached", "requests" to jsonRequests))}));"
     }
 
     private fun constructStdin(player: String, preprocessed: Boolean, requests: List<JsChallengeRequest>): String {
