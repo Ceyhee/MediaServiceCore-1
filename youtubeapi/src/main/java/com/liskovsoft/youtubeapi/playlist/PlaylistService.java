@@ -35,7 +35,13 @@ public class PlaylistService {
         Call<ActionResult> wrapper =
                 mPlaylistManager.editPlaylist(PlaylistApiHelper.getRemoveFromPlaylistsQuery(playlistId, videoId));
 
-        RetrofitHelper.get(wrapper); // ignore result
+        // MEETUBE(#390): an edit YouTube refused used to pass as removed, and the video came back
+        // on the next load. Fail it instead, so the card goes back and the user sees it.
+        ActionResult result = RetrofitHelper.getWithErrors(wrapper);
+        String status = result != null ? result.getStatus() : null;
+        if (result == null || (status != null && !"STATUS_SUCCEEDED".equals(status))) {
+            throw new IllegalStateException("Remove from playlist failed: " + status);
+        }
     }
 
     public void renamePlaylist(String playlistId, String newName) {

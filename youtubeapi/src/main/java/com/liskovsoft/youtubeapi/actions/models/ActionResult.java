@@ -14,4 +14,13 @@ public class ActionResult {
      */
     @JsonPath("$.responseContext.visitorData")
     private String mVisitorData;
+    /**
+     * edit_playlist: STATUS_SUCCEEDED when YouTube applied the edit (absent on other calls)
+     */
+    @JsonPath("$.status")
+    private String mStatus;
+
+    public String getStatus() {
+        return mStatus;
+    }
 }

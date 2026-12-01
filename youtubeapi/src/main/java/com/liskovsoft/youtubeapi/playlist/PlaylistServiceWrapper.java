@@ -219,6 +219,10 @@ public class PlaylistServiceWrapper extends PlaylistService {
     private void removeFromCachedPlaylist(String playlistId, String videoId) {
         ItemGroup playlistGroup = PlaylistGroupServiceImpl.findPlaylistGroup(playlistId);
 
+        if (playlistGroup == null) { // MEETUBE(#390): the same title fallback the add uses, or the copy keeps it
+            playlistGroup = PlaylistGroupServiceImpl.findPlaylistGroupByTitle(findTitle(playlistId));
+        }
+
         if (playlistGroup != null) {
             playlistGroup.remove(videoId);
         }
