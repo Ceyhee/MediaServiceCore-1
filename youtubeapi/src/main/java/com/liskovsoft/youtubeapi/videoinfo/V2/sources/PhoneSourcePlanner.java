@@ -91,6 +91,9 @@ public final class PhoneSourcePlanner {
     /** NEWTUBE(live-card): the live-DASH source (see VideoInfoService.isLiveDashCandidate). */
     public static final AppClient LIVE_SOURCE = AppClient.ANDROID_VR;
 
+    /** When true, prioritize clients that serve AV1 (TV_TIZEN / WEB_EMBED / ANDROID_VR) ahead of VISIONOS. */
+    public static volatile boolean sPreferAv1Source = false;
+
     /** What a walk knows before its first request. */
     public static final class Context {
         final Lane lane;
@@ -288,6 +291,20 @@ public final class PhoneSourcePlanner {
             order.add(0, ACCOUNT_ROUTE);
         }
 
+        // AV1 codec preference: VISIONOS (Apple Vision Pro) and TV_TIZEN (2015 Tizen 2.4) do not
+        // advertise AV1 to YouTube; promote ANDROID_VR (Oculus Quest 3 — serves full AV1 144p..4K60
+        // + VP9 + H.264) first, followed by WEB_EMBED and TV_TIZEN as fallbacks.
+        if (sPreferAv1Source && context.recoverySuspect == null && !context.liveCardHinted) {
+            if (!context.accountRouteBenched) {
+                order.remove(ACCOUNT_ROUTE);
+                order.add(0, ACCOUNT_ROUTE);
+            }
+            order.remove(AppClient.WEB_EMBED);
+            order.add(0, AppClient.WEB_EMBED);
+            order.remove(AppClient.ANDROID_VR);
+            order.add(0, AppClient.ANDROID_VR);
+        }
+
         // NEWTUBE(live-card): the item the app opened says live. Every live walk used to ask
         // VISIONOS for an HLS answer it holds and never plays, then went straight to ANDROID_VR's
         // DASH manifest (11 of 11 live opens, ~110-200 ms on Wi-Fi, ~240-350 on LTE). VISIONOS right
@@ -395,7 +412,9 @@ public final class PhoneSourcePlanner {
             for (AppClient client : ORDER) {
                 if (!context.benched.contains(client)
                         // the wall is a VOD one: a live card keeps its live source first
-                        || (client == LIVE_SOURCE && context.liveCardHinted && suspect == null)) {
+                        || (client == LIVE_SOURCE && context.liveCardHinted && suspect == null)
+                        // AV1 preference: allow ANDROID_VR on initial open; a media failure on this video still recovers off it
+                        || (client == AppClient.ANDROID_VR && sPreferAv1Source && suspect == null)) {
                     continue;
                 }
                 if (order.remove(client)) { // never adds one the walk would not ask

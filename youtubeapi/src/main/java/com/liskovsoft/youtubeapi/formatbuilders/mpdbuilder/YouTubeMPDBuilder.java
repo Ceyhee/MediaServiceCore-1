@@ -36,8 +36,10 @@ public class YouTubeMPDBuilder implements MPDBuilder {
     private StringWriter mWriter;
     private int mId;
     private final Set<MediaFormat> mMP4Videos;
+    private final Set<MediaFormat> mAV1Videos;
     private final Set<MediaFormat> mWEBMVideos;
     private final Set<MediaFormat> mMP4HdrVideos;
+    private final Set<MediaFormat> mAV1HdrVideos;
     private final Set<MediaFormat> mWEBMHdrVideos;
     private final Map<String, Set<MediaFormat>> mMP4Audios;
     private final Map<String, Set<MediaFormat>> mWEBMAudios;
@@ -55,8 +57,10 @@ public class YouTubeMPDBuilder implements MPDBuilder {
         mInfo = info;
         MediaFormatComparator comp = new MediaFormatComparator();
         mMP4Videos = new TreeSet<>(comp);
+        mAV1Videos = new TreeSet<>(comp);
         mWEBMVideos = new TreeSet<>(comp);
         mMP4HdrVideos = new TreeSet<>(comp);
+        mAV1HdrVideos = new TreeSet<>(comp);
         mWEBMHdrVideos = new TreeSet<>(comp);
         mMP4Audios = new HashMap<>();
         mWEBMAudios = new HashMap<>();
@@ -195,8 +199,10 @@ public class YouTubeMPDBuilder implements MPDBuilder {
 
         // MXPlayer fix: write high quality formats first
         writeMediaTagsForGroup(mMP4Videos);
+        writeMediaTagsForGroup(mAV1Videos);
         writeMediaTagsForGroup(mWEBMVideos);
         writeMediaTagsForGroup(mMP4HdrVideos);
+        writeMediaTagsForGroup(mAV1HdrVideos);
         writeMediaTagsForGroup(mWEBMHdrVideos);
 
         for (Set<MediaFormat> formats : mMP4Audios.values()) {
@@ -431,9 +437,13 @@ public class YouTubeMPDBuilder implements MPDBuilder {
         }
         if (mimeType != null) {
             switch (mimeType) {
-                case MediaFormatUtils.MIME_MP4_VIDEO:
-                    placeholder = hdr ? mMP4HdrVideos : mMP4Videos;
+                case MediaFormatUtils.MIME_MP4_VIDEO: {
+                    String c = MediaFormatUtils.extractCodecs(mediaItem);
+                    boolean isAv1 = c != null && c.toLowerCase().contains("av01");
+                    placeholder = isAv1 ? (hdr ? mAV1HdrVideos : mAV1Videos)
+                            : (hdr ? mMP4HdrVideos : mMP4Videos);
                     break;
+                }
                 case MediaFormatUtils.MIME_WEBM_VIDEO:
                     placeholder = hdr ? mWEBMHdrVideos : mWEBMVideos;
                     break;
@@ -743,7 +753,7 @@ public class YouTubeMPDBuilder implements MPDBuilder {
 
     @Override
     public boolean isEmpty() {
-        return (mMP4Videos.size() == 0 && mWEBMVideos.size() == 0
+        return (mMP4Videos.size() == 0 && mAV1Videos.size() == 0 && mWEBMVideos.size() == 0
                 && mMP4Audios.size() == 0 && mWEBMAudios.size() == 0) || !ensureRequiredFieldsAreSet();
     }
 
@@ -764,6 +774,10 @@ public class YouTubeMPDBuilder implements MPDBuilder {
 
     private boolean isLive() {
         for (MediaFormat item : mMP4Videos) {
+            return MediaFormatUtils.isLiveMedia(item);
+        }
+
+        for (MediaFormat item : mAV1Videos) {
             return MediaFormatUtils.isLiveMedia(item);
         }
 

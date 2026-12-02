@@ -1012,6 +1012,18 @@ public class YouTubeMediaItemService implements MediaItemService {
         return null;
     }
 
+    public void invalidateFormatCache(String videoId) {
+        if (videoId == null) {
+            mCachedFormatInfo = null;
+            mMobileFormatInfoCache.clear();
+            return;
+        }
+        if (mCachedFormatInfo != null && videoId.equals(mCachedFormatInfo.getVideoId())) {
+            mCachedFormatInfo = null;
+        }
+        mMobileFormatInfoCache.remove(videoId);
+    }
+
     private void setCachedFormatInfo(String requestedVideoId, MediaItemFormatInfo formatInfo,
             String clickTrackingParams) {
         mCachedFormatInfo = formatInfo;

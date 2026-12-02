@@ -47,6 +47,12 @@ public class MediaFormatComparator implements Comparator<MediaFormat> {
             delta = rightItemBitrate - leftItemBitrate;
         }
 
+        if (delta == 0) {
+            String leftTag = leftItem.getITag() != null ? leftItem.getITag() : "";
+            String rightTag = rightItem.getITag() != null ? rightItem.getITag() : "";
+            delta = rightTag.compareTo(leftTag);
+        }
+
         return delta;
     }
 
